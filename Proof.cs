@@ -321,6 +321,17 @@ internal static class Proof {
     }
     public static void Run(){
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        if(Environment.GetCommandLineArgs().Contains("--online")){
+            var release=Package.Check();
+            Expect(release.build==Package.Current,"live manifest matches this build");
+            using(var zip=new MemoryStream())
+            using(var exe=new MemoryStream()){
+                Releases.Download(release.build,zip,release.zipLength);zip.Position=0;
+                release.Unpack(zip,exe);exe.Position=0;
+                Expect(Package.Digest(exe)==release.hash,"live ZIP and EXE match signed hashes");
+            }
+            app.Shutdown();return;
+        }
         if(Environment.GetCommandLineArgs().Contains("--updates")){
             new Pet().VerifyUpdate();app.Shutdown();return;
         }
@@ -1169,14 +1180,26 @@ internal partial class Pet {
         love=Cap;wish=7;RunReward(0);Proof.Expect(wish==7,"empty run keeps wish");
         RunReward(1);Proof.Expect(wish!=7&&love==Cap&&gained==0,"real wish at cap");
         Proof.Expect(panel.Hit(new Point(142,480))==23,"updates menu");
+        Proof.Expect(Releases.Allowed(new Uri("https://github.com/BJJS012/"))&&Releases.Allowed(new Uri("https://release-assets.githubusercontent.com/a")),"official downloads");
+        Proof.Expect(!Releases.Allowed(new Uri("http://github.com/"))&&!Releases.Allowed(new Uri("https://github.com.example.org/"))&&!Releases.Allowed(new Uri("https://github.com:444/")),"reject unsafe redirects");
         if(!Package.Enabled){
             StartUpdates(new string[0]);
             Proof.Expect(poll==null&&!checking&&UpdateLabel=="关于桌宠","no outbound requests in offline builds");
             ending=true;return;
         }
+        Proof.Expect(UpdateLabel=="检查更新","update menu enabled");
+        if(!File.Exists(Path.Combine(Proof.folder,"latest.txt"))){
+            Console.WriteLine("Signed release fixtures not present. Skipping signature and archive checks.");
+            ending=true;return;
+        }
         string raw=File.ReadAllText(Path.Combine(Proof.folder,"latest.txt"));
         var pkg=Package.Parse(raw);
-        string path=Path.Combine(Proof.folder,pkg.build+".exe");
+        string path=Path.Combine(Proof.folder,"test-extract.tmp");
+        byte[] archive=File.ReadAllBytes(Path.Combine(Proof.folder,"Dandan.zip"));
+        using(var f=File.Create(path))pkg.Unpack(new MemoryStream(archive),f);
+        archive[archive.Length/2]^=1;
+        try{pkg.Unpack(new MemoryStream(archive),Stream.Null);Proof.Expect(false,"modified zip accepted");}
+        catch(InvalidDataException){Proof.Expect(true,"corrupt ZIP rejected before extraction");}
         pkg.Validate(path);Proof.Expect(pkg.build==Package.Current,"signed build");
         try{Package.Parse((raw[0]=='Y'?"Z":"Y")+raw.Substring(1));Proof.Expect(false,"bad signature accepted");}
         catch(InvalidDataException){Proof.Expect(true,"bad signature rejected");}
@@ -1184,7 +1207,7 @@ internal partial class Pet {
         string bad=Path.Combine(Proof.folder,"corrupt.tmp");File.WriteAllBytes(bad,tmp);
         try{pkg.Validate(bad);Proof.Expect(false,"corrupt payload accepted");}
         catch(InvalidDataException){Proof.Expect(true,"corrupt payload rejected");}
-        finally{File.Delete(bad);}
+        finally{File.Delete(bad);File.Delete(path);}
         try{pkg.Fetch();Proof.Expect(false,"same build allowed");}
         catch(InvalidDataException){Proof.Expect(true,"no repeat installation");}
         popup=new UpdateBubble(this){title="蛋蛋鼠有更新啦",detail=pkg.notes,seconds=45,ready=true};

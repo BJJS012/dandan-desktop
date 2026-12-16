@@ -11,16 +11,15 @@ using System.Windows.Threading;
 using System.Windows.Input;
 using static A;
 using D=System.Windows.Media.DrawingContext;
-[assembly:AssemblyFileVersion("1.0.0.1")]
+[assembly:AssemblyFileVersion("1.0.0.2")]
 
 internal sealed class Package {
-    // Self-hosted builds provide their own HTTPS endpoint and verification key.
-    public const string Root="";
-    public static bool Enabled=>Root.StartsWith("https://",StringComparison.OrdinalIgnoreCase)&&Root.EndsWith("/")&&PublicKey.Blob.Length>0;
+    public static bool Enabled=>PublicKey.Blob.Length>0;
+    public static bool Automatic=>Enabled&&!File.Exists(Path.Combine(Folder,"暂停自动更新.txt"));
     public static readonly string App=Assembly.GetExecutingAssembly().Location;
     public static readonly int Current=FileVersionInfo.GetVersionInfo(App).FilePrivatePart;
-    public int build,length;
-    public string hash,notes,manifest;
+    public int build,length,zipLength;
+    public string hash,zipHash,notes,manifest;
     public static Package Parse(string raw){
         if(raw==null||raw.Length>8192)throw new InvalidDataException();
         string[] parts=raw.Split('.');
@@ -31,10 +30,10 @@ internal sealed class Package {
             rsa.ImportCspBlob(Convert.FromBase64String(PublicKey.Blob));
             if(!rsa.VerifyData(body,"SHA256",Convert.FromBase64String(parts[1])))throw new InvalidDataException();
         }
-        string[] fields=new UTF8Encoding(false,true).GetString(body).Split(new[]{'\n'},5);
-        if(fields.Length!=5||fields[0]!="DanDan.Windows.1"||fields[3].Length!=64||fields[4].Length>170)throw new InvalidDataException();
-        var pkg=new Package{build=int.Parse(fields[1]),length=int.Parse(fields[2]),hash=fields[3],notes=fields[4],manifest=raw};
-        if(pkg.build<=0||pkg.build>65535||pkg.length<1024||pkg.length>33554432)throw new InvalidDataException();
+        string[] fields=new UTF8Encoding(false,true).GetString(body).Split(new[]{'\n'},7);
+        if(fields.Length!=7||fields[0]!="DanDan.Windows.2"||fields[3].Length!=64||fields[5].Length!=64||fields[6].Length>170)throw new InvalidDataException();
+        var pkg=new Package{build=int.Parse(fields[1]),length=int.Parse(fields[2]),hash=fields[3],zipLength=int.Parse(fields[4]),zipHash=fields[5],notes=fields[6],manifest=raw};
+        if(pkg.build<=0||pkg.build>65535||pkg.length<1024||pkg.length>Releases.MaxBytes||pkg.zipLength<1024||pkg.zipLength>Releases.MaxBytes)throw new InvalidDataException();
         return pkg;
     }
     public static string Digest(Stream input){
@@ -45,28 +44,14 @@ internal sealed class Package {
             if(f.Length!=length||Digest(f)!=hash||FileVersionInfo.GetVersionInfo(file).FilePrivatePart!=build)throw new InvalidDataException();
         }
     }
-    static void Download(string name,Stream dst,int limit){
-        if(!Enabled)throw new InvalidOperationException();
-        ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
-        var req=(HttpWebRequest)WebRequest.Create(Root+name);
-        req.Timeout=15000;req.ReadWriteTimeout=15000;req.AllowAutoRedirect=false;
-        req.UserAgent="DandanDesktop/1";req.Headers["Cache-Control"]="no-cache";
-        using(var r=(HttpWebResponse)req.GetResponse()){
-            if(r.StatusCode!=HttpStatusCode.OK||r.ContentLength>limit)throw new InvalidDataException();
-            using(var s=r.GetResponseStream()){
-                int n,total=0;byte[] b=new byte[65536];
-                var watch=Stopwatch.StartNew();
-                while((n=s.Read(b,0,b.Length))>0){
-                    total+=n;
-                    if(total>limit||watch.Elapsed.TotalMinutes>4)throw new InvalidDataException();
-                    dst.Write(b,0,n);
-                }
-            }
-        }
+    public void Unpack(Stream zip,Stream output){
+        if(zip.Length!=zipLength||Digest(zip)!=zipHash)throw new InvalidDataException();
+        zip.Position=0;
+        Releases.Extract(zip,output,length);
     }
     public static Package Check(){
         using(var s=new MemoryStream()){
-            Download("latest.txt",s,8192);
+            Releases.Download(0,s,8192);
             return Parse(Encoding.ASCII.GetString(s.ToArray()));
         }
     }
@@ -82,7 +67,11 @@ internal sealed class Package {
         }
         string tmp=Path.Combine(Data,Guid.NewGuid().ToString("N")+".part");
         try{
-            using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))Download(build+".exe",f,length);
+            using(var zip=new MemoryStream(zipLength)){
+                Releases.Download(build,zip,zipLength);
+                zip.Position=0;
+                using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None))Unpack(zip,f);
+            }
             Validate(tmp);
             if(File.Exists(Stage))File.Replace(tmp,Stage,null);else File.Move(tmp,Stage);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
@@ -200,7 +189,10 @@ internal partial class Pet {
         if(ending||installing)return;
         bool busy=Occupied;
         if(busy&&popup.IsVisible&&(!manual||game!=null||nest!=null||hidden)){popup.Hide();manual=false;if(pending!=null)nextPoll=DateTime.UtcNow.AddSeconds(5);}
-        if(quiet||Desktop.Full()){if(popup.IsVisible)popup.Hide();manual=false;return;}
+        if(quiet||Desktop.Full()){
+            if(popup.IsVisible){popup.Hide();if(pending!=null)nextPoll=DateTime.UtcNow.AddSeconds(5);}
+            manual=false;return;
+        }
         if(popup.IsVisible){
             if(popup.ready&&!busy&&popup.seconds>0&&!popup.IsMouseOver){
                 popup.seconds=--remainingSeconds;
@@ -211,7 +203,7 @@ internal partial class Pet {
         }
         if(checking||DateTime.UtcNow<nextPoll)return;
         if(pending!=null){if(!busy)Notify("蛋蛋鼠有更新啦",pending.notes,true);return;}
-        CheckUpdate(false);
+        if(Package.Automatic)CheckUpdate(false);else nextPoll=DateTime.UtcNow.AddMinutes(1);
     }
     public void CheckUpdate(bool byHand){
         if(ending||popup==null||installing)return;
@@ -222,13 +214,13 @@ internal partial class Pet {
         if(byHand){
             manual=true;deferred=false;remainingSeconds=45;
             if(pending!=null){Notify("蛋蛋鼠有更新啦",pending.notes,true);return;}
-            Notify("正在检查更新","正在联系更新服务器，完成后会自动校验下载的文件。");
+            Notify("正在检查更新","正在检查 GitHub 正式版，下载后会自动验证签名。");
         }
         if(checking)return;
         checking=true;deferred=false;panel.Refresh();
         ThreadPool.QueueUserWorkItem(_=>{
             Package result=null;
-            string status="已是最新版",info="当前桌宠已是最新版本。打开时会自动检查，运行期间每 4 小时检查一次。";
+            string status="已是最新版",info=Package.Automatic?"当前桌宠已是最新版本。打开时会自动检查，运行期间每 4 小时检查一次。":"当前桌宠已是最新版本，已暂停自动检查。";
             bool failed=false;
             try{
                 var p=Package.Check();

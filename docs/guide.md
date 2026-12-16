@@ -1,6 +1,6 @@
 # 蛋蛋鼠桌宠
 
-圆滚滚手绘风桌面小仓鼠，平时沿着任务栏蹦跳散步、侧身小跑，也能拖出小窝、换装扮、追瓜子、玩跑酷、打工攒瓜子币。独立单文件桌面版，不需要安装 Python、麦克风或 OBS，在 Windows 10 / 11（64位，需要 .NET Framework 4.8）编译后复制到任意可写文件夹，，双击「蛋蛋鼠桌宠.exe」即可运行。
+圆滚滚手绘风桌面小仓鼠，平时沿着任务栏蹦跳散步、侧身小跑，也能拖出小窝、换装扮、追瓜子、玩跑酷、打工攒瓜子币。独立单文件桌面版，不需要安装 Python、麦克风或 OBS。在 Windows 10 / 11（64 位，需要 .NET Framework 4.8）上，将[正式版](https://github.com/BJJS012/dandan-desktop/releases/latest/download/Dandan.zip)解压到可写文件夹，双击「蛋蛋鼠桌宠.exe」即可运行。
 
 
 

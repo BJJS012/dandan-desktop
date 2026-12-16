@@ -4,18 +4,21 @@
 
 一只住在 Windows 桌面上的小仓鼠。拖一颗瓜子从它眼前跑过，它会转身、加速，够不到时还会伸爪子。玩累了，把它放进草莓窝里就能睡觉。
 
-用 C# 和 WPF 编写。开源版默认离线运行，无需账号、麦克风或 OBS。适用于 Windows 10 / 11 x64，运行需要 .NET Framework 4.8。
+**[下载蛋蛋鼠桌宠（Windows 64 位）](https://github.com/BJJS012/dandan-desktop/releases/latest/download/Dandan.zip)** · [更新日志](https://github.com/BJJS012/dandan-desktop/releases)
 
-## 跑起来
+## 第一次玩
 
-在安装了 .NET 8 SDK 的 Windows 电脑上下载本仓库源码并解压，或者用 Git 克隆。进入项目目录，在 PowerShell 里执行下面两行。
+1. 在 Windows 10 / 11 上将 Dandan.zip 完整解压到桌面或文档等可写位置。需要 .NET Framework 4.8。
+2. 双击「蛋蛋鼠桌宠.exe」。右键打开菜单，找不到蛋蛋鼠时点任务栏右下角的托盘图标。
+3. 想分享给朋友，直接发送上方下载链接或原始压缩包。运行目录里有你的个人存档。
 
-~~~powershell
-./build.ps1
-& './bin/蛋蛋鼠桌宠.exe'
-~~~
+**已有旧版**请先右键退出桌宠，把压缩包里的「蛋蛋鼠桌宠.exe」复制到原文件夹，替换同名程序一次。保留「鼠窝.ini」和「鼠窝.ini.bak」。以后直接在桌宠里更新。
 
-编译后的程序是单文件。把它放进可写文件夹，双击即可启动。右键打开菜单，托盘图标可以找回隐藏的蛋蛋鼠。存档「鼠窝.ini」和备份「鼠窝.ini.bak」保存在程序旁，搬家前先退出桌宠。
+## 自动更新
+
+启动后及运行中每 4 小时会检查 GitHub 正式版，也可以右键点「检查更新」。只有发布签名正式版才会触发更新。通过签名、压缩包和程序校验后，桌宠会展示更新内容，空闲时倒计时 45 秒，保存进度并重启。也可以选「稍后提醒」。
+
+无需账号、麦克风或 OBS。离线可玩，存档留在本机。更新检查和下载会连接 GitHub，不上传存档。只想手动检查时，在程序旁新建空文件「暂停自动更新.txt」后重启，移除文件即可恢复自动检查。
 
 ## 今天陪它玩什么
 
@@ -36,7 +39,11 @@
 
 Pet.cs 负责桌面行为，Stride.cs 控制侧身步态，Yard.cs 和 Visits.cs 管理小窝。Care.cs、Bond.cs、Errand.cs 处理养成。Runner.cs 和 Play.cs 是两款小游戏。
 
+在 Windows 上安装 .NET 8 SDK，进入源码目录并使用 PowerShell 7。
+
 ~~~powershell
+./build.ps1
+& './bin/蛋蛋鼠桌宠.exe'
 ./build.ps1 -Test -Out ./bin/qa
 & ./bin/qa/proof.exe
 & ./bin/qa/proof.exe --motion
@@ -45,9 +52,21 @@ Pet.cs 负责桌面行为，Stride.cs 控制侧身步态，Yard.cs 和 Visits.cs
 
 测试会创建独立存档和预览图。建议在可交互的 Windows 桌面运行，测试期间会短暂显示窗口。
 
-### 自托管更新
+### 发布正式版
 
-默认不连接任何更新服务器。维护者可以在独立副本中用 PowerShell 7 执行 ./Publish.ps1 -Init，生成自己的公钥文件和仅当前 Windows 用户可解密的私钥。将 Updates.cs 中的 Root 设为自己的 HTTPS 目录，以 / 结尾，重新编译。每次发布前递增文件版本末位，再用 Publish.ps1 的 -Exe、-Out 和 -Notes 生成签名清单与程序。先上传数字命名的程序，核对后再更新 latest.txt。请勿提交签名私钥、存档或本机的更新缓存。
+1. 将 Updates.cs 的 AssemblyFileVersion 从 1.0.0.N 递增到下一个构建号。重新编译程序和测试工具，运行回归测试。
+2. 使用与 ReleaseKey.cs 匹配的签名密钥，在新的输出目录生成唯一一份压缩包和签名清单。下面的环境变量指向仓库外的本机密钥目录。
+
+~~~powershell
+./Publish.ps1 -Exe './bin/蛋蛋鼠桌宠.exe' -Out ./bin/release -KeyFolder $env:DANDAN_KEY_DIR -Notes '本次更新内容'
+Copy-Item ./bin/release/* ./bin/qa/
+& ./bin/qa/proof.exe --updates
+~~~
+
+3. 将通过测试的提交推到 main。在 GitHub Releases 创建指向该提交的草稿，标签为 v1.0.N，其中 N 与新构建号一致。上传 Dandan.zip 和 latest.txt，核对文件摘要后发布为最新正式版。不要替换已发布的同版本附件。
+4. 执行 `& ./bin/qa/proof.exe --online`，验证线上清单、压缩包和程序。
+
+自行维护分支时，请先在 Releases.cs 修改 Repository，再用 `./Publish.ps1 -Init` 创建自己的密钥并重新编译。生成的 PublicKey.cs 在本机优先于 ReleaseKey.cs。私钥受 Windows 当前用户保护，请离线妥善保管，勿提交私钥、存档或更新缓存。
 
 ## 许可与致谢
 
